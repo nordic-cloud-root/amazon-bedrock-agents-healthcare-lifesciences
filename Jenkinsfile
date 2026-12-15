@@ -34,9 +34,15 @@ pipeline {
   }
 
   environment {
+    // Map every parameter explicitly. On the first run after the parameters are added,
+    // Jenkins does not export them to the shell, but params.X still returns the default.
+    AGENT_NAME         = "${params.AGENT_NAME}"
+    DOCKERFILE         = "${params.DOCKERFILE}"
+    RUNTIME_ROLE_ARN   = "${params.RUNTIME_ROLE_ARN}"
+    AWS_REGION         = "${params.AWS_REGION}"
     AWS_DEFAULT_REGION = "${params.AWS_REGION}"
-    AWS_PAGER = ''
-    AGENT_DIR = "agents_catalog/${params.AGENT_NAME}/agentcore"
+    AWS_PAGER          = ''
+    AGENT_DIR          = "agents_catalog/${params.AGENT_NAME}/agentcore"
   }
 
   stages {
@@ -76,7 +82,8 @@ pipeline {
         dir(env.AGENT_DIR) {
           sh '''
             set -e
-            IMAGE="agent-${AGENT_NAME}:${BUILD_NUMBER}"
+            # Docker image names must be lowercase
+            IMAGE="$(echo "agent-${AGENT_NAME}" | tr 'A-Z' 'a-z'):${BUILD_NUMBER}"
             docker buildx build --platform linux/arm64 --load -f "${DOCKERFILE}" -t "$IMAGE" .
             docker image inspect "$IMAGE" --format '{{.Architecture}} {{.Size}}'
           '''
@@ -103,7 +110,8 @@ pipeline {
           aws ecr describe-repositories --repository-names "$REPO" >/dev/null 2>&1 || \
             aws ecr create-repository --repository-name "$REPO" >/dev/null
           aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
-          docker tag "agent-${AGENT_NAME}:${BUILD_NUMBER}" "$REGISTRY/$REPO:${BUILD_NUMBER}"
+          LOCAL_IMAGE="$(echo "agent-${AGENT_NAME}" | tr 'A-Z' 'a-z'):${BUILD_NUMBER}"
+          docker tag "$LOCAL_IMAGE" "$REGISTRY/$REPO:${BUILD_NUMBER}"
           docker push "$REGISTRY/$REPO:${BUILD_NUMBER}"
           echo "$REGISTRY/$REPO:${BUILD_NUMBER}" > image-uri.txt
         '''
